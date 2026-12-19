@@ -17,6 +17,8 @@ import {
   listScreenAudioApps,
   screenAudioAppLabel,
   screenAudioSystemSupported,
+  screenAudioFromDisplay,
+  rememberScreenAudioChoice,
   screenAudioCanExclude,
   unmuteScreenAudio,
 } from './screen-audio';
@@ -94,11 +96,37 @@ test('Electron streams application audio and also cleans up system capture', asy
   expect(stop).toHaveBeenCalledOnce();
 });
 
-test('Electron supports macOS application capture and Windows multi-app selection', () => {
+test('only explicit macOS system audio uses display capture', () => {
   vi.stubGlobal('sableElectron', { platform: 'darwin', screenAudioAvailable: true });
   expect(screenAudioSupported()).toBe(true);
-  expect(screenAudioSystemSupported()).toBe(false);
+  expect(screenAudioSystemSupported()).toBe(true);
+  expect(screenAudioCanExclude()).toBe(false);
   expect(screenAudioPicksMany()).toBe(true);
+  expect(screenAudioFromDisplay({ kind: 'system', exclude: [] })).toBe(true);
+  expect(screenAudioFromDisplay({ kind: 'apps', include: ['audiofox:Music'] })).toBe(false);
+  expect(screenAudioFromDisplay({ kind: 'none' })).toBe(false);
+  expect(screenAudioFromDisplay(undefined)).toBe(false);
+});
+
+test('does not silently reuse the previous macOS system audio choice', () => {
+  vi.stubGlobal('sableElectron', { platform: 'darwin', screenAudioAvailable: true });
+  try {
+    rememberScreenAudioChoice({ kind: 'system', exclude: [] });
+    expect(lastScreenAudioChoice()).toEqual({ kind: 'none' });
+    vi.stubGlobal('sableElectron', { platform: 'linux', screenAudioAvailable: true });
+    expect(lastScreenAudioChoice()).toEqual({ kind: 'system', exclude: [] });
+  } finally {
+    localStorage.removeItem('sable-screen-audio-choice');
+  }
+});
+
+test('keeps system audio off on unsupported Macs', () => {
+  vi.stubGlobal('sableElectron', { platform: 'darwin', screenAudioAvailable: false });
+  expect(screenAudioSystemSupported()).toBe(false);
+  expect(screenAudioFromDisplay({ kind: 'system', exclude: [] })).toBe(false);
+});
+
+test('Electron supports Windows multi-app selection', () => {
   vi.stubGlobal('sableElectron', { platform: 'win32', screenAudioAvailable: true });
   expect(screenAudioSystemSupported()).toBe(true);
   expect(screenAudioCanExclude()).toBe(false);

@@ -35,6 +35,8 @@ function parseChoice(value: unknown): ScreenAudioChoice {
 
 export function lastScreenAudioChoice(): ScreenAudioChoice {
   const choice = readJson(CHOICE_KEY, parseChoice, { kind: 'none' });
+  // Require a fresh opt-in before sharing the entire Mac's sound.
+  if (choice.kind === 'system' && electronBridge()?.platform === 'darwin') return { kind: 'none' };
   if (electronBridge()?.screenAudioAvailable && choice.kind === 'apps')
     return { kind: 'apps', include: choice.include.filter((id) => id.startsWith('audiofox:')) };
   return choice;
@@ -74,12 +76,18 @@ export function screenAudioPicksMany(): boolean {
 }
 
 export function screenAudioSystemSupported(): boolean {
-  return electronBridge()?.platform !== 'darwin';
+  const electron = electronBridge();
+  return electron?.platform !== 'darwin' || electron.screenAudioAvailable === true;
 }
 
-/** Windows system audio comes from Chromium's loopback, which already leaves Sable's own audio out. */
+/** Chromium can capture the system mix alongside the display and exclude the call. */
 export function screenAudioFromDisplay(choice: ScreenAudioChoice | undefined): boolean {
-  return electronBridge()?.platform === 'win32' && choice?.kind === 'system';
+  if (choice?.kind !== 'system') return false;
+  const electron = electronBridge();
+  return (
+    electron?.platform === 'win32' ||
+    (electron?.platform === 'darwin' && electron.screenAudioAvailable === true)
+  );
 }
 
 export function screenAudioCanExclude(): boolean {
