@@ -688,7 +688,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
     return screenAudioTask;
   };
 
-  const logScreenAudio = (choice: ScreenAudioChoice | undefined): void => {
+  const logScreenAudio = (choice: ScreenAudioChoice | undefined, displayAudio: boolean): void => {
     const electron = electronBridge();
     const track = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)?.track
       ?.mediaStreamTrack;
@@ -697,7 +697,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       systemVersion: electron?.systemVersion,
       choice: choice?.kind ?? 'browser',
       apps: choice?.kind === 'apps' ? choice.include : undefined,
-      route: !screenAudioSupported() || screenAudioFromDisplay(choice) ? 'display' : 'native',
+      route: displayAudio ? 'display' : choice && choice.kind !== 'none' ? 'native' : 'none',
       track: track
         ? { label: track.label, state: track.readyState, settings: track.getSettings() }
         : null,
@@ -770,9 +770,14 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       screenShare: {
         setEnabled: async (enabled, audio) => {
           if (disposed || options.publishMedia === false) return;
+          const mac = electronBridge()?.platform === 'darwin';
+          // On macOS, only the explicit "Every app" choice may request loopback.
+          const browserAudio =
+            enabled &&
+            audio?.kind !== 'none' &&
+            (screenAudioFromDisplay(audio) || (!mac && !screenAudioSupported()));
           await step('call.screen_share.set', async () => {
             if (!enabled) return room.localParticipant.setScreenShareEnabled(false);
-            const browserAudio = !screenAudioSupported() || screenAudioFromDisplay(audio);
             return room.localParticipant.setScreenShareEnabled(
               true,
               { ...(browserAudio ? DISPLAY_AUDIO_CAPTURE : {}), ...screenCapture() },
@@ -782,12 +787,14 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
           const audioShared =
             enabled && room.localParticipant.isScreenShareEnabled ? await shareAudio(audio) : true;
           if (!enabled) await stopSharingAudio();
-          if (enabled && room.localParticipant.isScreenShareEnabled) logScreenAudio(audio);
+          if (enabled && room.localParticipant.isScreenShareEnabled)
+            logScreenAudio(audio, browserAudio);
           syncLocal();
           if (
             enabled &&
             room.localParticipant.isScreenShareEnabled &&
-            electronBridge()?.platform === 'darwin'
+            mac &&
+            (browserAudio || audio?.kind === 'apps')
           ) {
             const track = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)
               ?.track?.mediaStreamTrack;

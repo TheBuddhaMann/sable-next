@@ -59,12 +59,11 @@
   let picked = $derived(kind === 'system' ? excluded : included);
   let apps = $derived([...new Set([...playing, ...picked])].sort((a, b) => a.localeCompare(b)));
   let available = $derived(backend === 'available' || backend === 'pipewire-pulse-missing');
-  let ready = $derived(
-    kind === 'none' ||
-      (!loading && !failed && available && (kind !== 'apps' || included.length > 0))
-  );
   let listed = $derived(
     !device && (kind === 'apps' || (kind === 'system' && screenAudioCanExclude()))
+  );
+  let ready = $derived(
+    !listed || (!loading && !failed && available && (kind !== 'apps' || included.length > 0))
   );
 
   let options = $derived(

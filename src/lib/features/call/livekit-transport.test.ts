@@ -261,6 +261,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  screenAudio.screenAudioSupported.mockReturnValue(false);
+  screenAudio.screenAudioFromDisplay.mockReturnValue(false);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -783,10 +785,43 @@ test('a share without our own audio capture asks the browser for stereo system a
   expect(fixture.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
 });
 
+test.each([true, false])(
+  'macOS can share silently without requesting or requiring audio (supported: %s)',
+  async (supported) => {
+    vi.stubGlobal('sableElectron', { platform: 'darwin' });
+    screenAudio.screenAudioSupported.mockReturnValue(supported);
+    const fixture = roomFixture();
+    const transport = createLivekitTransport({
+      encryptMedia: false,
+      createRoom: () => fixture.room,
+    });
+    try {
+      await transport.connect(connectOptions);
+      await transport.capabilities.screenShare?.setEnabled(
+        true,
+        supported ? { kind: 'none' } : undefined
+      );
+      expect(fixture.localParticipant.setScreenShareEnabled.mock.calls[0]?.[1]).not.toHaveProperty(
+        'audio'
+      );
+      expect(fixture.localParticipant.isScreenShareEnabled).toBe(true);
+    } finally {
+      screenAudio.screenAudioSupported.mockReturnValue(false);
+      await transport.disconnect();
+    }
+  }
+);
+
+function enableMacSystemAudio() {
+  vi.stubGlobal('sableElectron', { platform: 'darwin' });
+  screenAudio.screenAudioSupported.mockReturnValue(true);
+  screenAudio.screenAudioFromDisplay.mockReturnValue(true);
+}
+
 test.each(['missing', 'ended'])(
   'reports %s macOS display audio without stopping the video share',
   async (state) => {
-    vi.stubGlobal('sableElectron', { platform: 'darwin' });
+    enableMacSystemAudio();
     const fixture = roomFixture();
     if (state === 'ended') {
       fixture.localParticipant.getTrackPublication.mockImplementation(
@@ -804,9 +839,9 @@ test.each(['missing', 'ended'])(
     });
 
     await transport.connect(connectOptions);
-    await expect(transport.capabilities.screenShare?.setEnabled(true)).rejects.toBeInstanceOf(
-      ScreenAudioError
-    );
+    await expect(
+      transport.capabilities.screenShare?.setEnabled(true, { kind: 'system', exclude: [] })
+    ).rejects.toBeInstanceOf(ScreenAudioError);
     expect(fixture.localParticipant.isScreenShareEnabled).toBe(true);
     expect(failure).toHaveBeenCalledWith(
       'call.screen_share.audio',
@@ -818,8 +853,9 @@ test.each(['missing', 'ended'])(
   }
 );
 
-test('accepts live macOS display audio', async () => {
-  vi.stubGlobal('sableElectron', { platform: 'darwin' });
+test('shares macOS system audio in stereo without feeding back the call', async () => {
+  enableMacSystemAudio();
+  screenAudio.captureScreenAudio.mockClear();
   const fixture = roomFixture();
   fixture.localParticipant.getTrackPublication.mockImplementation(
     (source?: string) =>
@@ -829,7 +865,18 @@ test('accepts live macOS display audio', async () => {
   );
   const transport = createLivekitTransport({ encryptMedia: false, createRoom: () => fixture.room });
   await transport.connect(connectOptions);
-  await expect(transport.capabilities.screenShare?.setEnabled(true)).resolves.toBeUndefined();
+  await transport.capabilities.screenShare?.setEnabled(true, { kind: 'system', exclude: [] });
+  expect(fixture.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(
+    true,
+    expect.objectContaining({
+      systemAudio: 'include',
+      audio: expect.objectContaining({ restrictOwnAudio: true, channelCount: 2 }) as unknown,
+    }),
+    expect.objectContaining({ forceStereo: true })
+  );
+  expect(screenAudio.captureScreenAudio).not.toHaveBeenCalled();
+  await transport.capabilities.screenShare?.setEnabled(false);
+  expect(fixture.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
   await transport.disconnect();
 });
 

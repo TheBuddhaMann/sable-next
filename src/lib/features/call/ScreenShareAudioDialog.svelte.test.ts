@@ -172,6 +172,19 @@ test('on a platform that shares one app, every app needs no list and a pick repl
   expect(onShare).toHaveBeenCalledWith({ kind: 'apps', include: ['Spotify'] });
 });
 
+test('macOS system audio remains available if the app list fails', async () => {
+  vi.stubGlobal('sableElectron', { platform: 'darwin' });
+  platform.screenAudioCanExclude.mockReturnValue(false);
+  platform.listScreenAudioApps.mockRejectedValue(new Error('Cannot list audio sources'));
+  const { onShare, user } = open();
+  await user.click(await screen.findByRole('radio', { name: /Chosen apps/ }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: /Every app/ }));
+  await user.click(screen.getByRole('button', { name: 'Share' }));
+  expect(onShare).toHaveBeenCalledWith({ kind: 'system', exclude: [] });
+  expect(platform.listScreenAudioApps).toHaveBeenCalledOnce();
+});
+
 test('on a phone, offers the device sound without listing apps', async () => {
   const { onShare, user } = open(true);
 
