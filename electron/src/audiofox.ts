@@ -1,6 +1,7 @@
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { join } from 'node:path';
 import { release } from 'node:os';
+import { supportsMacScreenAudio } from './screen-share';
 import type { ScreenAudioListing } from '../../src/lib/platform/screen-audio-types';
 import type { AudioRequest, AudioResponse } from './audiofox-protocol';
 
@@ -23,8 +24,7 @@ let sequence = 0;
 export function supported(platform = process.platform, version = release()): boolean {
   if (platform === 'linux') return true;
   if (platform === 'win32') return Number(version.split('.')[2]) >= 20348;
-  const [major, minor] = version.split('.').map(Number);
-  return platform === 'darwin' && (major > 23 || (major === 23 && minor >= 2));
+  return platform === 'darwin' && supportsMacScreenAudio(version);
 }
 export const available = supported();
 
